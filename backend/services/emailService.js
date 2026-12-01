@@ -1,35 +1,141 @@
 const nodemailer = require('nodemailer');
+const { AppError } = require('../middleware/errorHandler');
 
-const mailEnabled = process.env.MAIL_ENABLED === 'true';
-const fromEmail = process.env.MAIL_FROM || 'cleanai2026@gmail.com';
+let cachedSmtpKey = null;
+let cachedTransporter = null;
 
-let transporter = null;
-if (mailEnabled && process.env.MAIL_PASSWORD) {
-  transporter = nodemailer.createTransport({
-    host: process.env.MAIL_HOST || 'smtp.gmail.com',
-    port: parseInt(process.env.MAIL_PORT || '587', 10),
-    secure: false, // true for 465, false for 587 with STARTTLS
-    auth: {
-      user: process.env.MAIL_USERNAME || 'cleanai2026@gmail.com',
-      pass: process.env.MAIL_PASSWORD
-    }
-  });
+function getFromEmail() {
+  return (process.env.MAIL_FROM || process.env.MAIL_USERNAME || 'cleanai2026@gmail.com').trim();
 }
 
-async function sendMailAsync(options) {
-  if (!mailEnabled || !transporter) {
+function getAppBaseUrl() {
+  return (process.env.APP_BASE_URL || 'http://localhost:5173').trim().replace(/\/+$/, '');
+}
+
+function getSmtpTransporter() {
+  const mailEnabled = process.env.MAIL_ENABLED === 'true';
+  const pass = process.env.MAIL_PASSWORD;
+  if (!mailEnabled || !pass) return null;
+
+  const host = (process.env.MAIL_HOST || 'smtp.gmail.com').trim();
+  const port = parseInt(process.env.MAIL_PORT || '587', 10);
+  const user = (process.env.MAIL_USERNAME || 'cleanai2026@gmail.com').trim();
+  const key = `${host}:${port}:${user}:${pass}`;
+
+  if (cachedTransporter && cachedSmtpKey === key) {
+    return cachedTransporter;
+  }
+
+  cachedSmtpKey = key;
+  cachedTransporter = nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    family: 4,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+    auth: { user, pass }
+  });
+
+  return cachedTransporter;
+}
+
+async function sendViaBrevo(options) {
+  const apiKey = (process.env.BREVO_API_KEY || '').trim();
+  const fromEmail = getFromEmail();
+
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: {
+      accept: 'application/json',
+      'content-type': 'application/json',
+      'api-key': apiKey
+    },
+    body: JSON.stringify({
+      sender: { name: 'AURA Finance', email: fromEmail },
+      to: [{ email: options.to, name: options.toName || options.to }],
+      subject: options.subject,
+      ...(options.text ? { textContent: options.text } : {}),
+      ...(options.html ? { htmlContent: options.html } : {})
+    }),
+    signal: AbortSignal.timeout(12000)
+  });
+
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => '');
+    throw new Error(`Brevo API error (${response.status}): ${errBody || response.statusText}`);
+  }
+}
+
+async function sendViaResend(options) {
+  const apiKey = (process.env.RESEND_API_KEY || '').trim();
+  const fromEmail = getFromEmail();
+
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      from: `AURA Finance <${fromEmail}>`,
+      to: [options.to],
+      subject: options.subject,
+      ...(options.text ? { text: options.text } : {}),
+      ...(options.html ? { html: options.html } : {})
+    }),
+    signal: AbortSignal.timeout(12000)
+  });
+
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => '');
+    throw new Error(`Resend API error (${response.status}): ${errBody || response.statusText}`);
+  }
+}
+
+async function sendMailAsync(options, { throwOnError = false } = {}) {
+  const brevoKey = (process.env.BREVO_API_KEY || '').trim();
+  const resendKey = (process.env.RESEND_API_KEY || '').trim();
+  const transporter = getSmtpTransporter();
+  const fromEmail = getFromEmail();
+
+  if (!brevoKey && !resendKey && !transporter) {
     console.log(`[DEV EMAIL MODE] To: ${options.to} | Subject: ${options.subject} | Content:\n${options.text || options.html}`);
-    return;
+    return { delivered: false, mode: 'dev' };
   }
 
   try {
+    if (brevoKey) {
+      await sendViaBrevo(options);
+      console.log(`Email successfully dispatched via Brevo to ${options.to}`);
+      return { delivered: true, mode: 'brevo' };
+    }
+
+    if (resendKey) {
+      await sendViaResend(options);
+      console.log(`Email successfully dispatched via Resend to ${options.to}`);
+      return { delivered: true, mode: 'resend' };
+    }
+
     await transporter.sendMail({
       from: `"AURA Finance" <${fromEmail}>`,
-      ...options
+      to: options.to,
+      subject: options.subject,
+      text: options.text,
+      html: options.html
     });
-    console.log(`Email successfully dispatched to ${options.to}`);
+    console.log(`Email successfully dispatched via SMTP to ${options.to}`);
+    return { delivered: true, mode: 'smtp' };
   } catch (error) {
-    console.warn(`Could not dispatch email to ${options.to}: ${error.message}. Logged notification instead.`);
+    console.error(`[Email] Failed to dispatch email to ${options.to}: ${error.message}`);
+    if (throwOnError) {
+      const hint = !brevoKey && !resendKey
+        ? ' (Render free tier blocks outbound SMTP ports 25/465/587 — set BREVO_API_KEY or RESEND_API_KEY to send over HTTPS.)'
+        : '';
+      throw new AppError(`Failed to send email: ${error.message}${hint}`, 502, 'Email Delivery Failed');
+    }
+    return { delivered: false, error: error.message };
   }
 }
 
@@ -50,9 +156,9 @@ function sendEmail(to, subject, body) {
   });
 }
 
-function sendWelcomeEmail(to, userName) {
+function sendWelcomeEmail(to, userName, opts = {}) {
   const safeName = escapeHtml(userName || 'there');
-  const appUrl = process.env.APP_BASE_URL || 'http://localhost:5173';
+  const appUrl = getAppBaseUrl();
   const html = `<!DOCTYPE html>
 <html><head><meta charset='utf-8'></head>
 <body style='margin:0;padding:40px 10px;background-color:#0a0a0c;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#e4e4e7;'>
@@ -74,13 +180,14 @@ function sendWelcomeEmail(to, userName) {
 
   return sendMailAsync({
     to,
+    toName: userName,
     subject: 'Welcome to AURA Finance — Your Account is Ready',
     text: plainText,
     html
-  });
+  }, opts);
 }
 
-function sendLoginOtpEmail(to, userName, otpCode) {
+function sendLoginOtpEmail(to, userName, otpCode, opts = {}) {
   const safeName = escapeHtml(userName || 'there');
   const safeOtp = escapeHtml(otpCode);
   const html = `<!DOCTYPE html>
@@ -104,10 +211,11 @@ function sendLoginOtpEmail(to, userName, otpCode) {
 
   return sendMailAsync({
     to,
+    toName: userName,
     subject: `Your AURA sign-in OTP is ${otpCode}`,
     text: plainText,
     html
-  });
+  }, opts);
 }
 
 function sendRegistrationOtpEmail(to, userName, otpCode) {

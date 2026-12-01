@@ -9,7 +9,7 @@ const notificationService = require('./notificationService');
 const { BadRequestError, ConflictError, NotFoundError } = require('../middleware/errorHandler');
 
 const JWT_SECRET = process.env.JWT_SECRET || '9a4f2c8d3b7a1e6f5c8b2d4e7a9c1f3b5e7d9a1c3e5b7d9a1c3e5b7d9a1c3e5b';
-const baseUrl = process.env.APP_BASE_URL || 'http://localhost:5173';
+const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:5173').trim().replace(/\/+$/, '');
 const LOGIN_OTP_EXPIRY_MINUTES = 10;
 const MAX_LOGIN_OTP_ATTEMPTS = 5;
 
@@ -101,7 +101,7 @@ async function register(request) {
     'SYSTEM'
   );
 
-  emailService.sendWelcomeEmail(user.email, user.fullName);
+  await emailService.sendWelcomeEmail(user.email, user.fullName);
 
   const token = generateToken(user);
   return {
@@ -207,10 +207,10 @@ async function login(request) {
   user.updatedAt = new Date();
   await user.save();
 
-  if (process.env.MAIL_ENABLED !== 'true') {
+  if (process.env.MAIL_ENABLED !== 'true' && !process.env.BREVO_API_KEY && !process.env.RESEND_API_KEY) {
     console.log(`>>> LOGIN 6-DIGIT OTP FOR ${user.email}: ${otp} <<<`);
   }
-  emailService.sendLoginOtpEmail(user.email, user.fullName, otp);
+  await emailService.sendLoginOtpEmail(user.email, user.fullName, otp, { throwOnError: true });
 
   return {
     requiresOtp: true,
@@ -302,10 +302,10 @@ async function resendLoginOtp(request) {
   user.updatedAt = new Date();
   await user.save();
 
-  if (process.env.MAIL_ENABLED !== 'true') {
+  if (process.env.MAIL_ENABLED !== 'true' && !process.env.BREVO_API_KEY && !process.env.RESEND_API_KEY) {
     console.log(`>>> RESENT LOGIN 6-DIGIT OTP FOR ${user.email}: ${otp} <<<`);
   }
-  emailService.sendLoginOtpEmail(user.email, user.fullName, otp);
+  await emailService.sendLoginOtpEmail(user.email, user.fullName, otp, { throwOnError: true });
 }
 
 async function forgotPassword(request) {

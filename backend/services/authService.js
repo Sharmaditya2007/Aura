@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
@@ -9,6 +10,16 @@ const { BadRequestError, ConflictError, NotFoundError } = require('../middleware
 
 const JWT_SECRET = process.env.JWT_SECRET || '9a4f2c8d3b7a1e6f5c8b2d4e7a9c1f3b5e7d9a1c3e5b7d9a1c3e5b7d9a1c3e5b';
 const baseUrl = process.env.APP_BASE_URL || 'http://localhost:5173';
+const LOGIN_OTP_EXPIRY_MINUTES = 10;
+const MAX_LOGIN_OTP_ATTEMPTS = 5;
+
+function generateSixDigitOtp() {
+  return crypto.randomInt(100000, 1000000).toString();
+}
+
+function hashOtp(otp) {
+  return crypto.createHash('sha256').update(String(otp)).digest('hex');
+}
 
 function buildUserSummary(user) {
   return {
@@ -89,6 +100,8 @@ async function register(request) {
     'Your account has been established and your private financial ledger is active.',
     'SYSTEM'
   );
+
+  emailService.sendWelcomeEmail(user.email, user.fullName);
 
   const token = generateToken(user);
   return {
@@ -187,7 +200,71 @@ async function login(request) {
     throw new BadRequestError('Your account is currently suspended. Please contact administrator support.');
   }
 
+  const otp = generateSixDigitOtp();
+  user.loginOtp = hashOtp(otp);
+  user.loginOtpExpiresAt = new Date(Date.now() + LOGIN_OTP_EXPIRY_MINUTES * 60 * 1000);
+  user.loginOtpAttempts = 0;
+  user.updatedAt = new Date();
+  await user.save();
+
+  if (process.env.MAIL_ENABLED !== 'true') {
+    console.log(`>>> LOGIN 6-DIGIT OTP FOR ${user.email}: ${otp} <<<`);
+  }
+  emailService.sendLoginOtpEmail(user.email, user.fullName, otp);
+
+  return {
+    requiresOtp: true,
+    email: user.email,
+    expiresInMinutes: LOGIN_OTP_EXPIRY_MINUTES
+  };
+}
+
+async function verifyLoginOtp(request) {
+  const email = (request.email || '').trim().toLowerCase();
+  const otp = (request.otp || '').trim();
+
+  if (!email || !/^\d{6}$/.test(otp)) {
+    throw new BadRequestError('Please enter a valid 6-digit login OTP');
+  }
+
+  const user = await User.findOne({ email });
+  if (!user) {
+    throw new BadRequestError('Invalid or expired login OTP');
+  }
+
+  if (user.status === 'SUSPENDED') {
+    throw new BadRequestError('Your account is currently suspended. Please contact administrator support.');
+  }
+
+  if (!user.loginOtp || !user.loginOtpExpiresAt) {
+    throw new BadRequestError('No active login OTP found. Please sign in again.');
+  }
+
+  if ((user.loginOtpAttempts || 0) >= MAX_LOGIN_OTP_ATTEMPTS) {
+    user.loginOtp = null;
+    user.loginOtpExpiresAt = null;
+    user.loginOtpAttempts = 0;
+    user.updatedAt = new Date();
+    await user.save();
+    throw new BadRequestError('Too many invalid OTP attempts. Please sign in again.');
+  }
+
+  if (user.loginOtpExpiresAt < new Date()) {
+    throw new BadRequestError('Login OTP has expired. Please request a new code.');
+  }
+
+  if (hashOtp(otp) !== user.loginOtp) {
+    user.loginOtpAttempts = (user.loginOtpAttempts || 0) + 1;
+    user.updatedAt = new Date();
+    await user.save();
+    throw new BadRequestError('Invalid 6-digit login OTP');
+  }
+
+  user.loginOtp = null;
+  user.loginOtpExpiresAt = null;
+  user.loginOtpAttempts = 0;
   user.lastLoginAt = new Date();
+  user.updatedAt = new Date();
   await user.save();
 
   const token = generateToken(user);
@@ -195,8 +272,40 @@ async function login(request) {
     token,
     type: 'Bearer',
     user: buildUserSummary(user),
-    requiresVerification: false
+    requiresOtp: false
   };
+}
+
+async function resendLoginOtp(request) {
+  const email = (request.email || '').trim().toLowerCase();
+  if (!email) {
+    throw new BadRequestError('Email address is required');
+  }
+
+  const user = await User.findOne({ email });
+  if (!user) {
+    throw new BadRequestError('No account found with this email address');
+  }
+
+  if (user.status === 'SUSPENDED') {
+    throw new BadRequestError('Your account is currently suspended. Please contact administrator support.');
+  }
+
+  if (!user.loginOtp) {
+    throw new BadRequestError('Please sign in with your email and password first.');
+  }
+
+  const otp = generateSixDigitOtp();
+  user.loginOtp = hashOtp(otp);
+  user.loginOtpExpiresAt = new Date(Date.now() + LOGIN_OTP_EXPIRY_MINUTES * 60 * 1000);
+  user.loginOtpAttempts = 0;
+  user.updatedAt = new Date();
+  await user.save();
+
+  if (process.env.MAIL_ENABLED !== 'true') {
+    console.log(`>>> RESENT LOGIN 6-DIGIT OTP FOR ${user.email}: ${otp} <<<`);
+  }
+  emailService.sendLoginOtpEmail(user.email, user.fullName, otp);
 }
 
 async function forgotPassword(request) {
@@ -365,6 +474,8 @@ module.exports = {
   verifyOtp,
   resendOtp,
   login,
+  verifyLoginOtp,
+  resendLoginOtp,
   forgotPassword,
   resetPassword,
   changePassword,

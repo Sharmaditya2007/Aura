@@ -7,6 +7,24 @@ process.env.MONGODB_URI = 'mongodb://localhost:27017/expensetracker';
 process.env.MAIL_ENABLED = 'false';
 
 const { startServer } = require('./server');
+const emailService = require('./services/emailService');
+
+const capturedEmails = {
+  welcome: [],
+  loginOtps: new Map()
+};
+
+const origSendWelcomeEmail = emailService.sendWelcomeEmail;
+emailService.sendWelcomeEmail = (to, userName) => {
+  capturedEmails.welcome.push({ to, userName });
+  return origSendWelcomeEmail(to, userName);
+};
+
+const origSendLoginOtpEmail = emailService.sendLoginOtpEmail;
+emailService.sendLoginOtpEmail = (to, userName, otpCode) => {
+  capturedEmails.loginOtps.set(to.toLowerCase(), otpCode);
+  return origSendLoginOtpEmail(to, userName, otpCode);
+};
 
 function request(method, path, body = null, token = null) {
   return new Promise((resolve, reject) => {
@@ -79,21 +97,31 @@ async function runTests() {
     assert(statusRes.body.data.version === '1.0.4-mongotemplate-query', 'Expected exact version matching Java');
     console.log('   PASSED: Auth status endpoint verified.');
 
-    // 2. Admin Login
-    console.log('2. Testing Admin Login POST /api/auth/login...');
+    // 2. Admin Login (2-step with Email OTP)
+    console.log('2. Testing Admin Login POST /api/auth/login + OTP...');
     const adminLoginRes = await request('POST', '/api/auth/login', {
       email: 'admin@aurafinance.com',
       password: 'Admin@123456'
     });
     assert(adminLoginRes.statusCode === 200, `Admin login failed: ${JSON.stringify(adminLoginRes.body)}`);
-    assert(adminLoginRes.body.data.token, 'Expected JWT token in admin response');
-    assert(adminLoginRes.body.data.user.role === 'ROLE_ADMIN', 'Expected ROLE_ADMIN');
-    const adminToken = adminLoginRes.body.data.token;
-    const adminId = adminLoginRes.body.data.user.id;
-    console.log(`   PASSED: Admin authenticated successfully. Admin ID: ${adminId}`);
+    assert(adminLoginRes.body.data.requiresOtp === true, 'Expected requiresOtp: true in admin login response');
+    assert(!adminLoginRes.body.data.token, 'Did not expect JWT token before OTP verification');
+    const adminOtp = capturedEmails.loginOtps.get('admin@aurafinance.com');
+    assert(adminOtp && /^\d{6}$/.test(adminOtp), 'Expected 6-digit login OTP sent to admin email');
 
-    // 3. User Registration & Auth
-    console.log('3. Testing User Registration POST /api/auth/register...');
+    const adminOtpVerifyRes = await request('POST', '/api/auth/verify-login-otp', {
+      email: 'admin@aurafinance.com',
+      otp: adminOtp
+    });
+    assert(adminOtpVerifyRes.statusCode === 200, `Admin OTP verify failed: ${JSON.stringify(adminOtpVerifyRes.body)}`);
+    assert(adminOtpVerifyRes.body.data.token, 'Expected JWT token after OTP verification');
+    assert(adminOtpVerifyRes.body.data.user.role === 'ROLE_ADMIN', 'Expected ROLE_ADMIN');
+    const adminToken = adminOtpVerifyRes.body.data.token;
+    const adminId = adminOtpVerifyRes.body.data.user.id;
+    console.log(`   PASSED: Admin authenticated with Email OTP. Admin ID: ${adminId}`);
+
+    // 3. User Registration & Welcome Email
+    console.log('3. Testing User Registration POST /api/auth/register & Welcome Email...');
     const testEmail = `test.user.${Date.now()}@example.com`;
     const regRes = await request('POST', '/api/auth/register', {
       fullName: 'Test Automation User',
@@ -104,9 +132,11 @@ async function runTests() {
     assert(regRes.statusCode === 201, `Registration failed: ${JSON.stringify(regRes.body)}`);
     assert(regRes.body.data.token, 'Expected JWT token for registered user');
     assert(regRes.body.data.user.role === 'ROLE_USER', 'Expected ROLE_USER');
+    const welcomeSent = capturedEmails.welcome.find((w) => w.to.toLowerCase() === testEmail.toLowerCase());
+    assert(welcomeSent, 'Expected welcome email to be dispatched upon user registration');
     const userToken = regRes.body.data.token;
     const userId = regRes.body.data.user.id;
-    console.log(`   PASSED: Registered test user. User ID: ${userId}`);
+    console.log(`   PASSED: Registered test user & welcome email dispatched. User ID: ${userId}`);
 
     // 4. Duplicate Registration Conflict Check
     console.log('4. Testing Duplicate Registration Conflict (409)...');
@@ -119,14 +149,37 @@ async function runTests() {
     assert(dupRegRes.statusCode === 409, `Expected 409 Conflict, got ${dupRegRes.statusCode}`);
     console.log('   PASSED: 409 Conflict properly returned for duplicate email.');
 
-    // 5. User Login
-    console.log('5. Testing User Login POST /api/auth/login...');
+    // 5. User Login with Email OTP + Resend + Invalid OTP check
+    console.log('5. Testing User Login with Email OTP...');
     const loginRes = await request('POST', '/api/auth/login', {
       email: testEmail,
       password: 'Password@123'
     });
     assert(loginRes.statusCode === 200, `Login failed: ${JSON.stringify(loginRes.body)}`);
-    console.log('   PASSED: User login succeeded.');
+    assert(loginRes.body.data.requiresOtp === true, 'Expected requiresOtp: true');
+    const initialUserOtp = capturedEmails.loginOtps.get(testEmail.toLowerCase());
+    assert(initialUserOtp && /^\d{6}$/.test(initialUserOtp), 'Expected 6-digit login OTP for user');
+
+    const badOtpRes = await request('POST', '/api/auth/verify-login-otp', {
+      email: testEmail,
+      otp: '000000'
+    });
+    assert(badOtpRes.statusCode === 400, `Expected 400 for invalid OTP, got ${badOtpRes.statusCode}`);
+
+    const resendRes = await request('POST', '/api/auth/resend-login-otp', {
+      email: testEmail
+    });
+    assert(resendRes.statusCode === 200, `Resend login OTP failed: ${JSON.stringify(resendRes.body)}`);
+    const resentUserOtp = capturedEmails.loginOtps.get(testEmail.toLowerCase());
+    assert(resentUserOtp && /^\d{6}$/.test(resentUserOtp), 'Expected new 6-digit login OTP on resend');
+
+    const userOtpVerifyRes = await request('POST', '/api/auth/verify-login-otp', {
+      email: testEmail,
+      otp: resentUserOtp
+    });
+    assert(userOtpVerifyRes.statusCode === 200, `User OTP verify failed: ${JSON.stringify(userOtpVerifyRes.body)}`);
+    assert(userOtpVerifyRes.body.data.token, 'Expected JWT token after user OTP verification');
+    console.log('   PASSED: User login OTP, invalid OTP rejection, resend OTP, and verification succeeded.');
 
     // 6. Current User GET /api/auth/me
     console.log('6. Testing GET /api/auth/me...');

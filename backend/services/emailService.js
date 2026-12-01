@@ -33,11 +33,80 @@ async function sendMailAsync(options) {
   }
 }
 
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function sendEmail(to, subject, body) {
-  sendMailAsync({
+  return sendMailAsync({
     to,
     subject,
     text: body
+  });
+}
+
+function sendWelcomeEmail(to, userName) {
+  const safeName = escapeHtml(userName || 'there');
+  const appUrl = process.env.APP_BASE_URL || 'http://localhost:5173';
+  const html = `<!DOCTYPE html>
+<html><head><meta charset='utf-8'></head>
+<body style='margin:0;padding:40px 10px;background-color:#0a0a0c;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#e4e4e7;'>
+<div style='max-width:540px;margin:0 auto;background-color:#121214;border:1px solid #27272a;border-radius:16px;padding:36px;box-shadow:0 20px 40px rgba(0,0,0,0.6);'>
+<div style='margin-bottom:28px;'>
+<span style='font-size:18px;font-weight:bold;letter-spacing:2px;color:#ffffff;'>&#8377; AURA FINANCE</span>
+</div>
+<h1 style='color:#ffffff;font-size:22px;font-weight:700;margin:0 0 12px 0;'>Welcome to AURA Finance</h1>
+<p style='color:#a1a1aa;font-size:14px;line-height:1.6;margin:0 0 20px 0;'>Hello ${safeName},<br><br>Your account has been created and your private financial ledger is now active. You can track expenses and income, set category budgets, automate recurring transactions, and view real-time analytics.</p>
+<div style='margin:28px 0;text-align:center;'>
+<a href='${appUrl}/dashboard' style='display:inline-block;background-color:#ffffff;color:#000000;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.5px;padding:12px 28px;border-radius:10px;'>Open Your Dashboard</a>
+</div>
+<p style='color:#71717a;font-size:12px;line-height:1.5;margin:0 0 20px 0;'>For your security, future sign-ins will send a 6-digit one-time password (OTP) to this email address.</p>
+<hr style='border:none;border-top:1px solid #27272a;margin:24px 0;'>
+<p style='color:#52525b;font-size:11px;margin:0;font-family:monospace;'>AURA Finance &bull; End-to-End Tenancy &bull; Bank-Grade Security</p>
+</div></body></html>`;
+
+  const plainText = `Hello ${userName || 'there'},\n\nWelcome to AURA Finance! Your account has been created and your private financial ledger is now active.\n\nVisit your dashboard: ${appUrl}/dashboard\n\nFor your security, future sign-ins will send a 6-digit OTP to your email.\n\n— The AURA Finance Team`;
+
+  return sendMailAsync({
+    to,
+    subject: 'Welcome to AURA Finance — Your Account is Ready',
+    text: plainText,
+    html
+  });
+}
+
+function sendLoginOtpEmail(to, userName, otpCode) {
+  const safeName = escapeHtml(userName || 'there');
+  const safeOtp = escapeHtml(otpCode);
+  const html = `<!DOCTYPE html>
+<html><head><meta charset='utf-8'></head>
+<body style='margin:0;padding:40px 10px;background-color:#0a0a0c;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#e4e4e7;'>
+<div style='max-width:540px;margin:0 auto;background-color:#121214;border:1px solid #27272a;border-radius:16px;padding:36px;box-shadow:0 20px 40px rgba(0,0,0,0.6);'>
+<div style='margin-bottom:28px;'>
+<span style='font-size:18px;font-weight:bold;letter-spacing:2px;color:#ffffff;'>&#8377; AURA FINANCE</span>
+</div>
+<h1 style='color:#ffffff;font-size:22px;font-weight:700;margin:0 0 12px 0;'>Your Sign-In OTP Code</h1>
+<p style='color:#a1a1aa;font-size:14px;line-height:1.6;margin:0 0 24px 0;'>Hello ${safeName},<br>Use the 6-digit one-time password below to complete your sign-in to AURA Finance:</p>
+<div style='background:linear-gradient(135deg,#18181b,#09090b);border:1px solid #3f3f46;border-radius:12px;padding:22px;text-align:center;margin-bottom:24px;'>
+<span style='font-size:36px;font-weight:900;letter-spacing:10px;color:#ffffff;font-family:monospace;'>${safeOtp}</span>
+</div>
+<p style='color:#71717a;font-size:12px;line-height:1.5;margin:0 0 20px 0;'>This login OTP will expire in <strong>10 minutes</strong>.<br>If you did not attempt to sign in, please secure your account by changing your password immediately.</p>
+<hr style='border:none;border-top:1px solid #27272a;margin:24px 0;'>
+<p style='color:#52525b;font-size:11px;margin:0;font-family:monospace;'>AURA Finance &bull; End-to-End Tenancy &bull; Bank-Grade Security</p>
+</div></body></html>`;
+
+  const plainText = `Hello ${userName || 'there'},\n\nYour AURA Finance 6-digit login OTP is: ${otpCode}\n\nThis code will expire in 10 minutes. If you did not try to sign in, please reset your password immediately.\n\n— The AURA Finance Team`;
+
+  return sendMailAsync({
+    to,
+    subject: `Your AURA sign-in OTP is ${otpCode}`,
+    text: plainText,
+    html
   });
 }
 
@@ -89,6 +158,8 @@ function sendPasswordResetEmail(to, userName, resetLink) {
 
 module.exports = {
   sendEmail,
+  sendWelcomeEmail,
+  sendLoginOtpEmail,
   sendRegistrationOtpEmail,
   sendBudgetWarningEmail,
   sendBudgetExceededEmail,

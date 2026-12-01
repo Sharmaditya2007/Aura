@@ -11,19 +11,26 @@ const emailService = require('./services/emailService');
 
 const capturedEmails = {
   welcome: [],
+  registerOtps: new Map(),
   loginOtps: new Map()
 };
 
 const origSendWelcomeEmail = emailService.sendWelcomeEmail;
-emailService.sendWelcomeEmail = (to, userName) => {
+emailService.sendWelcomeEmail = (to, userName, opts) => {
   capturedEmails.welcome.push({ to, userName });
-  return origSendWelcomeEmail(to, userName);
+  return origSendWelcomeEmail(to, userName, opts);
+};
+
+const origSendRegistrationOtpEmail = emailService.sendRegistrationOtpEmail;
+emailService.sendRegistrationOtpEmail = (to, userName, otpCode, opts) => {
+  capturedEmails.registerOtps.set(to.toLowerCase(), otpCode);
+  return origSendRegistrationOtpEmail(to, userName, otpCode, opts);
 };
 
 const origSendLoginOtpEmail = emailService.sendLoginOtpEmail;
-emailService.sendLoginOtpEmail = (to, userName, otpCode) => {
+emailService.sendLoginOtpEmail = (to, userName, otpCode, opts) => {
   capturedEmails.loginOtps.set(to.toLowerCase(), otpCode);
-  return origSendLoginOtpEmail(to, userName, otpCode);
+  return origSendLoginOtpEmail(to, userName, otpCode, opts);
 };
 
 function request(method, path, body = null, token = null) {
@@ -120,8 +127,8 @@ async function runTests() {
     const adminId = adminOtpVerifyRes.body.data.user.id;
     console.log(`   PASSED: Admin authenticated with Email OTP. Admin ID: ${adminId}`);
 
-    // 3. User Registration & Welcome Email
-    console.log('3. Testing User Registration POST /api/auth/register & Welcome Email...');
+    // 3. User Registration with Email OTP & Welcome Email
+    console.log('3. Testing User Registration OTP & Welcome Email...');
     const testEmail = `test.user.${Date.now()}@example.com`;
     const regRes = await request('POST', '/api/auth/register', {
       fullName: 'Test Automation User',
@@ -130,13 +137,36 @@ async function runTests() {
       confirmPassword: 'Password@123'
     });
     assert(regRes.statusCode === 201, `Registration failed: ${JSON.stringify(regRes.body)}`);
-    assert(regRes.body.data.token, 'Expected JWT token for registered user');
-    assert(regRes.body.data.user.role === 'ROLE_USER', 'Expected ROLE_USER');
+    assert(regRes.body.data.requiresVerification === true, 'Expected requiresVerification: true');
+    assert(!regRes.body.data.token, 'Did not expect JWT token before registration OTP verification');
+    const regOtp = capturedEmails.registerOtps.get(testEmail.toLowerCase());
+    assert(regOtp && /^\d{6}$/.test(regOtp), 'Expected 6-digit registration OTP sent to email');
+
+    const badRegOtpRes = await request('POST', '/api/auth/verify-otp', {
+      email: testEmail,
+      otp: '000000'
+    });
+    assert(badRegOtpRes.statusCode === 400, `Expected 400 for invalid registration OTP, got ${badRegOtpRes.statusCode}`);
+
+    const resendRegOtpRes = await request('POST', '/api/auth/resend-otp', {
+      email: testEmail
+    });
+    assert(resendRegOtpRes.statusCode === 200, `Resend registration OTP failed: ${JSON.stringify(resendRegOtpRes.body)}`);
+    const resentRegOtp = capturedEmails.registerOtps.get(testEmail.toLowerCase());
+    assert(resentRegOtp && /^\d{6}$/.test(resentRegOtp), 'Expected new 6-digit registration OTP on resend');
+
+    const verifyRegRes = await request('POST', '/api/auth/verify-otp', {
+      email: testEmail,
+      otp: resentRegOtp
+    });
+    assert(verifyRegRes.statusCode === 200, `Registration OTP verify failed: ${JSON.stringify(verifyRegRes.body)}`);
+    assert(verifyRegRes.body.data.token, 'Expected JWT token after registration OTP verification');
+    assert(verifyRegRes.body.data.user.role === 'ROLE_USER', 'Expected ROLE_USER');
     const welcomeSent = capturedEmails.welcome.find((w) => w.to.toLowerCase() === testEmail.toLowerCase());
-    assert(welcomeSent, 'Expected welcome email to be dispatched upon user registration');
-    const userToken = regRes.body.data.token;
-    const userId = regRes.body.data.user.id;
-    console.log(`   PASSED: Registered test user & welcome email dispatched. User ID: ${userId}`);
+    assert(welcomeSent, 'Expected welcome email to be dispatched after OTP verification');
+    const userToken = verifyRegRes.body.data.token;
+    const userId = verifyRegRes.body.data.user.id;
+    console.log(`   PASSED: Registered test user via Email OTP & welcome email dispatched. User ID: ${userId}`);
 
     // 4. Duplicate Registration Conflict Check
     console.log('4. Testing Duplicate Registration Conflict (409)...');

@@ -65,16 +65,19 @@ async function register(request) {
   const existingUser = await User.findOne({ email });
   let user;
 
+  const otp = generateSixDigitOtp();
+  const otpExpiresAt = new Date(Date.now() + LOGIN_OTP_EXPIRY_MINUTES * 60 * 1000);
+  const hashedOtp = hashOtp(otp);
+
   if (existingUser) {
     if (existingUser.emailVerified) {
       throw new ConflictError('An account with this email address already exists');
     }
     existingUser.fullName = fullName;
     existingUser.password = await bcrypt.hash(request.password, 10);
-    existingUser.emailVerified = true;
-    existingUser.verificationOtp = null;
-    existingUser.verificationOtpExpiresAt = null;
-    existingUser.lastLoginAt = new Date();
+    existingUser.emailVerified = false;
+    existingUser.verificationOtp = hashedOtp;
+    existingUser.verificationOtpExpiresAt = otpExpiresAt;
     existingUser.updatedAt = new Date();
     user = await existingUser.save();
   } else {
@@ -85,52 +88,48 @@ async function register(request) {
       password: hashedPassword,
       role: 'ROLE_USER',
       status: 'ACTIVE',
-      emailVerified: true,
-      verificationOtp: null,
-      verificationOtpExpiresAt: null,
-      lastLoginAt: new Date(),
+      emailVerified: false,
+      verificationOtp: hashedOtp,
+      verificationOtpExpiresAt: otpExpiresAt,
+      lastLoginAt: null,
       createdAt: new Date(),
       updatedAt: new Date()
     });
   }
 
-  await notificationService.createNotification(
-    user._id.toString(),
-    'Welcome to AURA Finance',
-    'Your account has been established and your private financial ledger is active.',
-    'SYSTEM'
-  );
+  if (process.env.MAIL_ENABLED !== 'true' && !process.env.BREVO_API_KEY && !process.env.RESEND_API_KEY) {
+    console.log(`>>> REGISTRATION 6-DIGIT OTP FOR ${user.email}: ${otp} <<<`);
+  }
+  await emailService.sendRegistrationOtpEmail(user.email, user.fullName, otp, { throwOnError: true });
 
-  await emailService.sendWelcomeEmail(user.email, user.fullName);
-
-  const token = generateToken(user);
   return {
-    token,
+    token: null,
     type: 'Bearer',
-    user: buildUserSummary(user),
-    requiresVerification: false
+    user: null,
+    requiresVerification: true,
+    email: user.email,
+    expiresInMinutes: LOGIN_OTP_EXPIRY_MINUTES
   };
 }
 
 async function verifyOtp(request) {
   const email = (request.email || '').trim().toLowerCase();
+  const otp = (request.otp || '').trim();
+
+  if (!email || !/^\d{6}$/.test(otp)) {
+    throw new BadRequestError('Please enter a valid 6-digit verification code');
+  }
+
   const user = await User.findOne({ email });
   if (!user) {
     throw new BadRequestError('No registration found for this email address');
   }
 
   if (user.emailVerified) {
-    const token = generateToken(user);
-    return {
-      token,
-      type: 'Bearer',
-      user: buildUserSummary(user),
-      requiresVerification: false
-    };
+    throw new BadRequestError('Your email address is already verified. Please sign in.');
   }
 
-  const otp = (request.otp || '').trim();
-  if (!user.verificationOtp || user.verificationOtp !== otp) {
+  if (!user.verificationOtp || user.verificationOtp !== hashOtp(otp)) {
     throw new BadRequestError('Invalid 6-digit verification code');
   }
 
@@ -152,6 +151,8 @@ async function verifyOtp(request) {
     'SYSTEM'
   );
 
+  await emailService.sendWelcomeEmail(user.email, user.fullName);
+
   const token = generateToken(user);
   return {
     token,
@@ -172,16 +173,16 @@ async function resendOtp(request) {
     throw new BadRequestError('Your email address is already verified. Please sign in.');
   }
 
-  const otp = String(Math.floor(100000 + Math.random() * 900000));
-  user.verificationOtp = otp;
-  const expiresAt = new Date();
-  expiresAt.setMinutes(expiresAt.getMinutes() + 10);
-  user.verificationOtpExpiresAt = expiresAt;
+  const otp = generateSixDigitOtp();
+  user.verificationOtp = hashOtp(otp);
+  user.verificationOtpExpiresAt = new Date(Date.now() + LOGIN_OTP_EXPIRY_MINUTES * 60 * 1000);
   user.updatedAt = new Date();
   await user.save();
 
-  console.log(`>>> RESENT 6-DIGIT OTP FOR ${user.email}: ${otp} <<<`);
-  emailService.sendRegistrationOtpEmail(user.email, user.fullName, otp);
+  if (process.env.MAIL_ENABLED !== 'true' && !process.env.BREVO_API_KEY && !process.env.RESEND_API_KEY) {
+    console.log(`>>> RESENT REGISTRATION 6-DIGIT OTP FOR ${user.email}: ${otp} <<<`);
+  }
+  await emailService.sendRegistrationOtpEmail(user.email, user.fullName, otp, { throwOnError: true });
 }
 
 async function login(request) {
@@ -198,6 +199,10 @@ async function login(request) {
 
   if (user.status === 'SUSPENDED') {
     throw new BadRequestError('Your account is currently suspended. Please contact administrator support.');
+  }
+
+  if (user.emailVerified === false) {
+    throw new BadRequestError('Please verify your email address using your registration OTP before signing in.');
   }
 
   const otp = generateSixDigitOtp();
@@ -234,6 +239,10 @@ async function verifyLoginOtp(request) {
 
   if (user.status === 'SUSPENDED') {
     throw new BadRequestError('Your account is currently suspended. Please contact administrator support.');
+  }
+
+  if (user.emailVerified === false) {
+    throw new BadRequestError('Please verify your email address using your registration OTP before signing in.');
   }
 
   if (!user.loginOtp || !user.loginOtpExpiresAt) {
@@ -289,6 +298,10 @@ async function resendLoginOtp(request) {
 
   if (user.status === 'SUSPENDED') {
     throw new BadRequestError('Your account is currently suspended. Please contact administrator support.');
+  }
+
+  if (user.emailVerified === false) {
+    throw new BadRequestError('Please verify your email address using your registration OTP before signing in.');
   }
 
   if (!user.loginOtp) {

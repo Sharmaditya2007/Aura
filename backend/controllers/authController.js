@@ -17,7 +17,10 @@ async function getStatus(req, res, next) {
 async function register(req, res, next) {
   try {
     const response = await authService.register(req.body);
-    res.status(201).json(success(response, 'Account created successfully'));
+    const message = response.requiresVerification
+      ? 'Verification OTP sent to your email. Enter it to complete registration.'
+      : 'Account created successfully';
+    res.status(201).json(success(response, message));
   } catch (err) {
     next(err);
   }

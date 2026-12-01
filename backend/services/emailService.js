@@ -218,7 +218,9 @@ function sendLoginOtpEmail(to, userName, otpCode, opts = {}) {
   }, opts);
 }
 
-function sendRegistrationOtpEmail(to, userName, otpCode) {
+function sendRegistrationOtpEmail(to, userName, otpCode, opts = {}) {
+  const safeName = escapeHtml(userName || 'there');
+  const safeOtp = escapeHtml(otpCode);
   const html = `<!DOCTYPE html>
 <html><head><meta charset='utf-8'></head>
 <body style='margin:0;padding:40px 10px;background-color:#0a0a0c;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#e4e4e7;'>
@@ -227,23 +229,24 @@ function sendRegistrationOtpEmail(to, userName, otpCode) {
 <span style='font-size:18px;font-weight:bold;letter-spacing:2px;color:#ffffff;'>&#8377; AURA FINANCE</span>
 </div>
 <h1 style='color:#ffffff;font-size:22px;font-weight:700;margin:0 0 12px 0;'>Verify Your Email Address</h1>
-<p style='color:#a1a1aa;font-size:14px;line-height:1.6;margin:0 0 24px 0;'>Hello ${userName},<br>Welcome to AURA Finance. Enter the 6-digit security code below into your verification screen to activate your private financial ledger:</p>
+<p style='color:#a1a1aa;font-size:14px;line-height:1.6;margin:0 0 24px 0;'>Hello ${safeName},<br>Welcome to AURA Finance. Enter the 6-digit security code below into your verification screen to activate your private financial ledger:</p>
 <div style='background:linear-gradient(135deg,#18181b,#09090b);border:1px solid #3f3f46;border-radius:12px;padding:22px;text-align:center;margin-bottom:24px;'>
-<span style='font-size:36px;font-weight:900;letter-spacing:10px;color:#ffffff;font-family:monospace;'>${otpCode}</span>
+<span style='font-size:36px;font-weight:900;letter-spacing:10px;color:#ffffff;font-family:monospace;'>${safeOtp}</span>
 </div>
 <p style='color:#71717a;font-size:12px;line-height:1.5;margin:0 0 20px 0;'>This security verification code will expire in <strong>10 minutes</strong>.<br>If you did not initiate this registration request, you can safely ignore this email.</p>
 <hr style='border:none;border-top:1px solid #27272a;margin:24px 0;'>
 <p style='color:#52525b;font-size:11px;margin:0;font-family:monospace;'>AURA Finance &bull; End-to-End Tenancy &bull; Bank-Grade Security</p>
 </div></body></html>`;
 
-  const plainText = `Hello ${userName},\n\nYour AURA Finance 6-digit verification code is: ${otpCode}\n\nThis code will expire in 10 minutes.\n\n— The AURA Finance Team`;
+  const plainText = `Hello ${userName || 'there'},\n\nYour AURA Finance 6-digit verification code is: ${otpCode}\n\nThis code will expire in 10 minutes.\n\n— The AURA Finance Team`;
 
-  sendMailAsync({
+  return sendMailAsync({
     to,
+    toName: userName,
     subject: `Your AURA verification code is ${otpCode}`,
     text: plainText,
     html
-  });
+  }, opts);
 }
 
 function sendBudgetWarningEmail(to, userName, category, spent, limit, percent) {

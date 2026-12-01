@@ -1,3 +1,6 @@
+/**
+ * Base application error carrying HTTP status, error category, and optional field errors.
+ */
 class AppError extends Error {
   constructor(message, statusCode, errorType = null, fieldErrors = null) {
     super(message);
@@ -37,6 +40,9 @@ class ConflictError extends AppError {
   }
 }
 
+/**
+ * Global Express error-handling middleware translating errors into standardized JSON responses.
+ */
 function errorHandler(err, req, res, next) {
   let status = err.statusCode || err.status || 500;
   let errorName = err.errorType || 'Internal Server Error';

@@ -3,6 +3,10 @@ const User = require('../models/User');
 
 const JWT_SECRET = process.env.JWT_SECRET || '9a4f2c8d3b7a1e6f5c8b2d4e7a9c1f3b5e7d9a1c3e5b7d9a1c3e5b7d9a1c3e5b';
 
+/**
+ * Verify the Bearer JWT token from the Authorization header and attach the user to `req.user`.
+ * Rejects missing/invalid tokens with 401 and suspended accounts with 403.
+ */
 async function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
   let token = null;
@@ -59,6 +63,9 @@ async function authenticateToken(req, res, next) {
   }
 }
 
+/**
+ * Ensure the authenticated user has `ROLE_ADMIN` privileges.
+ */
 function requireAdmin(req, res, next) {
   if (!req.user || req.user.role !== 'ROLE_ADMIN') {
     return res.status(403).json({

@@ -1,6 +1,9 @@
 const cron = require('node-cron');
 const recurringService = require('../services/recurringService');
 
+/**
+ * Initialize the hourly cron job that processes due recurring transactions.
+ */
 function initScheduler() {
   // Run once every hour at minute 0 (matching Java scheduler cron: "0 0 * * * ?")
   cron.schedule('0 * * * *', async () => {

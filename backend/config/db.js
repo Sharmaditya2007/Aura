@@ -1,5 +1,9 @@
 const mongoose = require('mongoose');
 
+/**
+ * Connect to MongoDB using `MONGODB_URI` or the local fallback URI.
+ * Exits the process on connection failure.
+ */
 async function connectDB() {
   const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/expensetracker';
   try {

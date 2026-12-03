@@ -8,6 +8,10 @@ let audioCtx = null;
 let isMuted = false;
 let isUnlocked = false;
 
+/**
+ * Lazily initialize and return the singleton Web Audio API context.
+ * @returns {AudioContext|null}
+ */
 export function getAudioContext() {
   if (typeof window === 'undefined') return null;
   if (!audioCtx) {
@@ -38,6 +42,10 @@ export async function unlockAudio() {
   }
 }
 
+/**
+ * Check whether the Web Audio context is initialized and actively running.
+ * @returns {boolean}
+ */
 export function isAudioReady() {
   return audioCtx && audioCtx.state === 'running';
 }
@@ -194,11 +202,19 @@ export function playVaultActivation() {
   });
 }
 
+/**
+ * Toggle mute state for all synthesized sound effects.
+ * @returns {boolean} Updated mute state.
+ */
 export function toggleMute() {
   isMuted = !isMuted;
   return isMuted;
 }
 
+/**
+ * Return whether sound effects are currently muted.
+ * @returns {boolean}
+ */
 export function getMuteState() {
   return isMuted;
 }

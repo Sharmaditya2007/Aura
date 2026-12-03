@@ -1,4 +1,10 @@
 // Indian Rupee (INR) Formatting Utility
+/**
+ * Format a numeric value as Indian Rupees (INR) with grouping separators.
+ * @param {number|string} amount - Amount to format.
+ * @param {boolean} [includeSymbol=true] - Whether to prefix the currency symbol.
+ * @returns {string}
+ */
 export const formatINR = (amount, includeSymbol = true) => {
   const val = typeof amount === 'number' ? amount : parseFloat(amount) || 0;
   const isNegative = val < 0;
@@ -10,6 +16,11 @@ export const formatINR = (amount, includeSymbol = true) => {
   return isNegative ? `-₹${absFormatted}` : `₹${absFormatted}`;
 };
 
+/**
+ * Format a numeric value as compact Indian Rupee shorthand (e.g. k, L, Cr).
+ * @param {number|string} amount - Amount to format.
+ * @returns {string}
+ */
 export const formatINRShorthand = (amount) => {
   const val = typeof amount === 'number' ? amount : parseFloat(amount) || 0;
   const isNegative = val < 0;

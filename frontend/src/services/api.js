@@ -2,6 +2,10 @@ import axios from 'axios';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api';
 
+/**
+ * Pre-configured Axios instance for Aura REST API requests with auth token injection
+ * and automatic session cleanup on 401 responses.
+ */
 const api = axios.create({
   baseURL: API_BASE_URL,
   headers: {

@@ -4,6 +4,9 @@ const storage = multer.memoryStorage();
 
 const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
 
+/**
+ * Validate uploaded image MIME types (JPG, JPEG, PNG, WebP).
+ */
 const fileFilter = (req, file, cb) => {
   if (allowedMimeTypes.includes(file.mimetype)) {
     cb(null, true);
@@ -23,6 +26,9 @@ const upload = multer({
   fileFilter
 });
 
+/**
+ * Express middleware handling single `profilePicture` uploads with structured 400 error responses.
+ */
 function handleUpload(req, res, next) {
   const uploadSingle = upload.single('profilePicture');
   uploadSingle(req, res, (err) => {

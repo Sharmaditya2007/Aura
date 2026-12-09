@@ -271,5 +271,6 @@ module.exports = {
   updateRecurring,
   updateStatus,
   deleteRecurring,
-  processDueRecurringTransactions
+  processDueRecurringTransactions,
+  computeNextExecutionDate
 };

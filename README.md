@@ -1,6 +1,6 @@
 # Aura Finance — Premium Personal Finance Manager & Expense Tracker
 
-> **A high-end, production-ready fintech personal finance platform** engineered with an ultra-sleek monochrome Apple/Fintech SaaS aesthetic, Java 17 Spring Boot REST backend, Spring Security 6 stateless JWT authentication, MongoDB document persistence with exact `Decimal128` monetary precision, and React 18 + Vite frontend.
+> **A high-end, production-ready fintech personal finance platform** engineered with an ultra-sleek monochrome Apple/Fintech SaaS aesthetic, Node.js + Express REST backend, stateless JWT authentication, MongoDB document persistence via Mongoose, and React 18 + Vite frontend.
 
 ---
 
@@ -14,9 +14,9 @@
   - Typography: Pure White `#FFFFFF` & Slate Gray `#A3A3A3`
   - Intentional Accents: Subtle muted green (`#22c55e`) for income/savings and subtle red (`#ef4444`) for debit/spending only where it enhances financial readability.
 - **Cinematic Geometric Preloader**: Custom minimal geometric preloader with smooth entrance/exit transitions and reduced-motion support.
-- **True Monetary Accuracy**: Uses Java `BigDecimal` mapped to MongoDB `Decimal128` converters across all ledgers—never using floating-point math for balance calculations.
+- **True Monetary Accuracy**: Uses MongoDB `Decimal128` precision for financial records and ledger calculations.
 - **Robust Category Lifecycle**: Safe deletion prevention. If a category is linked to existing transactions, the backend blocks orphan records and offers transactional reassignment or instant archiving.
-- **Recurring Transactions Engine**: Spring `@Scheduled` background worker handles recurring income/expense rules (Weekly, Monthly, Yearly) with duplicate run prevention and audit tracking.
+- **Recurring Transactions Engine**: `node-cron` background scheduler handles recurring income/expense rules (Weekly, Monthly, Yearly) with duplicate run prevention, audit tracking, and AI-assisted recurring pattern detection.
 - **Dedicated Admin Control Center**: Accessible exclusively to `ROLE_ADMIN` users with platform-wide aggregate metrics, user status controls (Activate/Suspend), and audit activity logs.
 
 ---
@@ -33,14 +33,12 @@
 - **Animations:** Framer Motion + CSS keyframes
 
 ### Backend
-- **Framework:** Java 17 + Spring Boot 3.3.5
-- **Security:** Spring Security 6 with stateless JWT Bearer token authentication & BCrypt password hashing
-- **Database Access:** Spring Data MongoDB (Repositories, Criteria Queries, Aggregations)
-- **Monetary Precision:** Custom `BigDecimal` <-> `org.bson.types.Decimal128` BSON Converters
-- **Scheduler:** Spring `@EnableScheduling` with automated cron runner for recurring rules
-- **Mailing:** Spring Mail with HTML templating support and dev mock-fallback
-- **Reporting:** Apache Commons CSV generator for financial export
-- **Build Tool:** Maven 3 (Wrapper included: `mvnw` / `mvnw.cmd`)
+- **Runtime & Framework:** Node.js + Express 4
+- **Security:** Stateless JWT (`jsonwebtoken`) Bearer token authentication & `bcryptjs` password hashing, plus email OTP verification
+- **Database Access:** Mongoose ODM (Schemas, Criteria Queries, Aggregations)
+- **Scheduler:** `node-cron` automated runner for recurring transaction rules
+- **Mailing:** Nodemailer SMTP + HTTPS email API support (Brevo / Resend) with dev fallback
+- **Media & AI:** Cloudinary receipt uploads (`multer`) and Gemini / OpenAI integration for recurring pattern detection
 
 ### Database
 - **Database Engine:** MongoDB Community Server (v7+ / v9+) or MongoDB Atlas Cloud Cluster
@@ -52,9 +50,8 @@
 ## 🚀 Quick Start Guide
 
 ### Prerequisites
-1. **Java 17+ JDK** (e.g. OpenJDK 17 or JetBrains Runtime 17)
-2. **Node.js 18+ & npm**
-3. **MongoDB** (Local Windows/Linux service on port `27017` OR a MongoDB Atlas connection URI)
+1. **Node.js 18+ & npm**
+2. **MongoDB** (Local Windows/Linux service on port `27017` OR a MongoDB Atlas connection URI)
 
 ---
 
@@ -74,11 +71,11 @@ If using **MongoDB Atlas**, obtain your connection string from the Atlas dashboa
 ### Step 2: Configure Environment Variables
 
 #### Backend Configuration:
-Inspect `backend/.env.example` or set environment variables:
+Inspect `backend/.env.example` or create `backend/.env`:
 ```bash
 # Location: backend/.env.example
+PORT=8080
 MONGODB_URI=mongodb://localhost:27017/expensetracker
-MONGODB_DATABASE=expensetracker
 JWT_SECRET=9a4f2c8d3b7a1e6f5c8b2d4e7a9c1f3b5e7d9a1c3e5b7d9a1c3e5b7d9a1c3e5b
 JWT_EXPIRATION_MS=86400000
 MAIL_ENABLED=false
@@ -101,14 +98,10 @@ VITE_API_BASE_URL=http://localhost:8080/api
 Open a terminal in `backend/`:
 ```powershell
 cd backend
-
-# If JAVA_HOME is not set to Java 17 in your global PATH:
-$env:JAVA_HOME = "C:\Users\adity\.jdks\jbr-17.0.14"
-
-# Run Spring Boot:
-.\mvnw.cmd spring-boot:run
+npm install
+npm run dev
 ```
-The backend initializes database collections, registers custom Decimal128 converters, provisions default system categories, and seeds the root administrator if not present.
+The backend connects to MongoDB, provisions default system categories, and seeds the root administrator if not present.
 Backend API runs on: **`http://localhost:8080/api`**
 
 ---
@@ -151,7 +144,7 @@ To connect Aura Finance to MongoDB Atlas cloud cluster:
    - Choose **Allow Access from Anywhere** (`0.0.0.0/0`) so cloud servers (Render, Railway, etc.) and your machine can connect.
 4. **Get your Connection String**:
    - Go to **Deployments** $\rightarrow$ **Database** $\rightarrow$ Click **Connect**.
-   - Select **Drivers** (Java 4.3 or later).
+   - Select **Drivers** (Node.js).
    - Copy the SRV connection string:
      ```
      mongodb+srv://<username>:<password>@cluster0.abcde.mongodb.net/expensetracker?retryWrites=true&w=majority
@@ -160,9 +153,8 @@ To connect Aura Finance to MongoDB Atlas cloud cluster:
    - In `backend/.env` or your hosting provider's Environment Variables dashboard:
      ```bash
      MONGODB_URI=mongodb+srv://aurafinance_user:YOUR_ACTUAL_PASSWORD@cluster0.abcde.mongodb.net/expensetracker?retryWrites=true&w=majority
-     MONGODB_DATABASE=expensetracker
      ```
-   - Restart the backend. Spring Boot will automatically connect to Atlas, create the `expensetracker` collections, and seed the default system categories and your admin account!
+   - Restart the backend. Express/Mongoose will automatically connect to Atlas, create the `expensetracker` collections, and seed the default system categories and your admin account!
 
 ---
 
@@ -217,7 +209,7 @@ export VITE_API_BASE_URL="https://yourdomain.com/api"
 docker-compose up -d --build
 ```
 This builds and starts:
-- The Spring Boot backend container listening on port `8080`.
+- The Node.js / Express backend container listening on port `8080`.
 - The React SPA container served by high-performance Nginx listening on port `80`.
 
 ---
@@ -226,17 +218,15 @@ This builds and starts:
 
 ```
 ├── backend/
-│   ├── src/main/java/com/expensetracker/
-│   │   ├── config/          # MongoConfig (Decimal128 converters), DatabaseDataInitializer
-│   │   ├── controller/      # Auth, Transaction, Category, Budget, Recurring, Report, Admin
-│   │   ├── dto/             # Request/Response payloads with JSR-380 validation
-│   │   ├── exception/       # GlobalExceptionHandler, ResourceNotFound, BadRequest
-│   │   ├── model/           # User, Transaction, Category, Budget, Recurring, AuditLog
-│   │   ├── repository/      # MongoRepository interfaces with custom query methods
-│   │   ├── scheduler/       # RecurringTransactionScheduler (@Scheduled worker)
-│   │   ├── security/        # JwtTokenProvider, JwtAuthenticationFilter, SecurityConfig
-│   │   └── service/         # Business logic with Spring transactions and audit logging
-│   ├── pom.xml              # Spring Boot 3.3.5 dependencies
+│   ├── config/              # MongoDB connection, Cloudinary config, initial data seeder
+│   ├── controllers/         # Auth, Transaction, Category, Budget, Recurring, Report, Notification, Admin
+│   ├── middleware/          # JWT auth guard, CORS, multer upload, global error handler
+│   ├── models/              # User, Transaction, Category, Budget, RecurringTransaction, Notification, AuditLog
+│   ├── routes/              # Express route definitions under /api/*
+│   ├── services/            # Business logic, email delivery, AI recurring detection, reporting
+│   ├── utils/               # API response helpers and node-cron scheduler
+│   ├── server.js            # Express app entrypoint
+│   ├── package.json         # Node.js dependencies and scripts
 │   └── .env.example         # Template configuration for environment variables
 │
 ├── frontend/

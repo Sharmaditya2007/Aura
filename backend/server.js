@@ -24,8 +24,8 @@ app.use(getCorsMiddleware());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Root healthcheck
-app.get('/', (req, res) => {
+// Root & API healthcheck
+app.get(['/', '/api/health'], (req, res) => {
   res.json({
     status: 'UP',
     message: 'AURA Finance API (Node.js/Express) is operational',
@@ -42,6 +42,17 @@ app.use('/api/recurring-transactions', recurringRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
+
+// API 404 fallback
+app.use('/api', (req, res) => {
+  res.status(404).json({
+    success: false,
+    status: 404,
+    error: 'Not Found',
+    message: `Route ${req.method} ${req.originalUrl} not found`,
+    timestamp: new Date().toISOString()
+  });
+});
 
 // Global Error Handler
 app.use(errorHandler);

@@ -13,7 +13,6 @@ import {
   Trash2,
   Calendar,
   CheckCircle2,
-  Sparkles,
   ArrowUpRight,
   ArrowDownLeft,
   Wand2,
@@ -24,7 +23,6 @@ import {
 export const RecurringPage = () => {
   const [recurringRules, setRecurringRules] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [processing, setProcessing] = useState(false);
   const [processMessage, setProcessMessage] = useState('');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -78,27 +76,6 @@ export const RecurringPage = () => {
       console.error(err);
     } finally {
       setDeleteLoading(false);
-    }
-  };
-
-  const handleProcessDueNow = async () => {
-    setProcessing(true);
-    setProcessMessage('');
-    try {
-      const res = await api.post('/recurring-transactions/process-now');
-      const count = res.data?.data?.processedCount || 0;
-      setProcessMessage(
-        count > 0
-          ? `Successfully processed ${count} due recurring transaction${count > 1 ? 's' : ''} into your ledger.`
-          : 'All recurring rules are up-to-date. No transactions were due today.'
-      );
-      fetchRecurring();
-      window.dispatchEvent(new Event('aura:transaction-updated'));
-      setTimeout(() => setProcessMessage(''), 5000);
-    } catch (err) {
-      setProcessMessage('Failed to trigger execution batch.');
-    } finally {
-      setProcessing(false);
     }
   };
 
@@ -186,16 +163,6 @@ export const RecurringPage = () => {
           >
             <Wand2 className="w-3.5 h-3.5 text-white" />
             <span>{aiLoading ? 'Scanning...' : 'Detect Patterns (AI)'}</span>
-          </button>
-
-          <button
-            onClick={handleProcessDueNow}
-            disabled={processing}
-            className="px-4 py-2.5 rounded-xl bg-[#171717] border border-[#2e2e2e] hover:border-white/50 text-white font-semibold text-xs flex items-center gap-2 transition-all disabled:opacity-50"
-            title="Evaluate and process all due recurring rules immediately"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-white" />
-            <span>{processing ? 'Processing...' : 'Run Due Now'}</span>
           </button>
         </div>
       </div>

@@ -4,6 +4,7 @@ import { RecurringModal } from '../components/RecurringModal';
 import { EmptyState } from '../components/EmptyState';
 import { TableSkeleton } from '../components/LoadingSkeleton';
 import { formatINR } from '../utils/formatters';
+import { detectPatternsLocally } from '../utils/recurringDetector';
 import {
   Repeat,
   Plus,
@@ -115,12 +116,27 @@ export const RecurringPage = () => {
         message: data.message || ''
       });
     } catch (err) {
-      setAiSuggestions([]);
-      setAiMeta({
-        engine: 'error',
-        analyzedCount: 0,
-        message: 'Failed to analyze transactions for recurring patterns.'
-      });
+      // Fallback to client-side detection using /transactions if backend endpoint is unavailable
+      try {
+        const txRes = await api.get('/transactions', { params: { page: 0, size: 200, sortBy: 'date', direction: 'desc' } });
+        const txList = txRes.data?.data?.content || txRes.data?.data || [];
+        const localSuggestions = detectPatternsLocally(txList, recurringRules);
+        setAiSuggestions(localSuggestions);
+        setAiMeta({
+          engine: 'statistical',
+          analyzedCount: txList.length,
+          message: localSuggestions.length === 0 && txList.length < 2
+            ? 'Need at least 2 transactions to detect recurring patterns.'
+            : ''
+        });
+      } catch (fallbackErr) {
+        setAiSuggestions([]);
+        setAiMeta({
+          engine: 'error',
+          analyzedCount: 0,
+          message: 'Failed to analyze transactions for recurring patterns.'
+        });
+      }
     } finally {
       setAiLoading(false);
     }

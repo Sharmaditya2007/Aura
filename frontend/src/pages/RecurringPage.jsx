@@ -7,7 +7,6 @@ import { formatINR } from '../utils/formatters';
 import { detectPatternsLocally } from '../utils/recurringDetector';
 import {
   Repeat,
-  Plus,
   Play,
   Pause,
   Edit2,
@@ -197,17 +196,6 @@ export const RecurringPage = () => {
           >
             <Sparkles className="w-3.5 h-3.5 text-white" />
             <span>{processing ? 'Processing...' : 'Run Due Now'}</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setEditingRule(null);
-              setIsModalOpen(true);
-            }}
-            className="px-5 py-2.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-white/90 transition-all flex items-center gap-2 shadow-[0_0_15px_rgba(255,255,255,0.12)]"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>New Rule</span>
           </button>
         </div>
       </div>

@@ -15,12 +15,13 @@ function formatDate(d) {
 }
 
 function normalizeDescription(desc) {
-  return (desc || '')
+  const cleaned = (desc || '')
     .toLowerCase()
     .replace(/\[recurring\]/g, '')
     .replace(/[^a-z\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  return cleaned || (desc || '').toLowerCase().replace(/\[recurring\]/g, '').trim();
 }
 
 function median(values) {
@@ -89,7 +90,7 @@ function detectPatternsStatistically(transactions, existingRules) {
     const frequency = classifyFrequency(medInterval);
     if (!frequency) continue;
 
-    const amounts = sorted.map((t) => parseFloat(t.amount.toString()));
+    const amounts = sorted.map((t) => (t.amount != null ? parseFloat(t.amount.toString()) : 0));
     const medAmount = median(amounts);
     if (medAmount <= 0) continue;
 
@@ -106,7 +107,14 @@ function detectPatternsStatistically(transactions, existingRules) {
     const amountScore = 1 - Math.min(maxDeviation, 0.25);
     const confidence = Number(Math.min(0.98, 0.45 + 0.25 * regularityScore + 0.15 * countBoost + 0.15 * amountScore).toFixed(2));
 
-    const nextStart = computeNextExecutionDate(new Date(latest.date), frequency);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let nextStart = computeNextExecutionDate(new Date(latest.date), frequency);
+    let guard = 0;
+    while (nextStart < today && guard < 24) {
+      nextStart = computeNextExecutionDate(nextStart, frequency);
+      guard++;
+    }
 
     suggestions.push({
       description: latest.description.trim(),

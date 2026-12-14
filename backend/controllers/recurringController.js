@@ -59,7 +59,7 @@ async function deleteRecurring(req, res, next) {
 
 async function processNow(req, res, next) {
   try {
-    const processed = await recurringService.processDueRecurringTransactions();
+    const processed = await recurringService.processDueRecurringTransactions(req.user._id);
     res.json(success({ processedCount: processed, message: 'Recurring execution batch finished' }));
   } catch (err) {
     next(err);
